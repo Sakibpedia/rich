@@ -205,6 +205,31 @@ def test_inline_code_in_table_cells() -> None:
     assert result == expected
 
 
+def test_markdown_image_placeholder_position() -> None:
+    """Images should be rendered where they occur, not before preceding text.
+
+    Regression test for https://github.com/Textualize/rich/issues/4276
+    """
+    result = render(Markdown("Before ![Example](icon.png) after.", hyperlinks=False))
+    placeholder = "\U0001f306 Example"
+    assert result.index("Before") < result.index(placeholder) < result.index("after.")
+
+
+def test_markdown_image_placeholder_in_table_cell() -> None:
+    """An image in a table cell belongs in the cell, not above the table.
+
+    Regression test for https://github.com/Textualize/rich/issues/4276
+    """
+    markdown = Markdown(
+        "| Key | Value |\n| --- | --- |\n| icon | ![Example](icon.png) |",
+        hyperlinks=False,
+    )
+    result = render(markdown)
+    placeholder = "\U0001f306 Example"
+    assert result.index("Key") < result.index(placeholder)
+    assert len([line for line in result.splitlines() if placeholder in line]) == 1
+
+
 if __name__ == "__main__":
     markdown = Markdown(MARKDOWN)
     rendered = render(markdown)

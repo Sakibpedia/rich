@@ -73,6 +73,20 @@ class MarkdownElement:
         """
         return True
 
+    def inline_text(self) -> Text | None:
+        """Return text that should be inserted in the parent at this element's position.
+
+        Inline elements which can be represented as text are collected by their
+        parent instead of being rendered as soon as they are encountered. The
+        parent's text is rendered when the parent closes, so rendering inline
+        elements immediately would move them ahead of any preceding text.
+
+        Returns:
+            Text | None: The inline representation, or None if this element can't be
+                represented as inline text.
+        """
+        return None
+
     def __rich_console__(
         self, console: Console, options: ConsoleOptions
     ) -> RenderResult:
@@ -451,15 +465,17 @@ class ImageItem(TextElement):
         self.text = Text(justify="left")
         super().on_enter(context)
 
-    def __rich_console__(
-        self, console: Console, options: ConsoleOptions
-    ) -> RenderResult:
+    def inline_text(self) -> Text:
         link_style = Style(link=self.link or self.destination or None)
         title = self.text or Text(self.destination.strip("/").rsplit("/", 1)[-1])
         if self.hyperlinks:
             title.stylize(link_style)
-        text = Text.assemble("🌆 ", title, " ", end="")
-        yield text
+        return Text.assemble("🌆 ", title, " ", end="")
+
+    def __rich_console__(
+        self, console: Console, options: ConsoleOptions
+    ) -> RenderResult:
+        yield self.inline_text()
 
 
 class MarkdownContext:
@@ -689,15 +705,23 @@ class Markdown(JupyterMixin):
                     if text is not None:
                         element.on_text(context, text)
 
-                    should_render = (
-                        not context.stack
-                        or context.stack
-                        and context.stack.top.on_child_close(context, element)
-                    )
-                    if should_render:
+                    inline_text = element.inline_text()
+                    if inline_text is not None and context.stack:
+                        # The parent is rendered when it closes, so add the element
+                        # to its text now to keep it in source order.
                         if new_line and node_type != "inline":
                             yield _new_line_segment
-                        yield from console.render(element, context.options)
+                        context.stack.top.on_text(context, inline_text)
+                    else:
+                        should_render = (
+                            not context.stack
+                            or context.stack
+                            and context.stack.top.on_child_close(context, element)
+                        )
+                        if should_render:
+                            if new_line and node_type != "inline":
+                                yield _new_line_segment
+                            yield from console.render(element, context.options)
 
                 if exiting or self_closing:
                     element.on_leave(context)
